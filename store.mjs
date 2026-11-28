@@ -1,3 +1,4 @@
+Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 import { CATEGORIES, EXTRA_CATEGORIES, arabicCategory, dayInMonth, today, schedule } from './engine.mjs';
 
 export const storageKey='raseed.credit.v1:'+new URL('./',import.meta.url).pathname;
@@ -79,8 +80,18 @@ export async function save(change,action,detail,revision) {
   return withStorageLock(()=>{
     const fresh=migrateData(readStored());
     if (fresh.revision!==revision) throw new Error('تغيّرت البيانات في تبويب آخر. أعد فتح النموذج وحاول مجددًا.');
+    const before=JSON.parse(JSON.stringify(fresh));
     change(fresh);
-    fresh.audit.unshift({id:id(),time:new Date().toISOString(),action,detail});
+    const changedAt=new Date().toISOString();
+    for(const key of ['cards','transactions','plans','statements']) {
+      const old=new Map((before[key]||[]).map(item=>[item.id,item]));
+      for(const item of fresh[key]||[]) {
+        const prior=old.get(item.id);
+        if(!prior||JSON.stringify({...prior,syncUpdatedAt:''})!==JSON.stringify({...item,syncUpdatedAt:''})) item.syncUpdatedAt=changedAt;
+      }
+    }
+    if(JSON.stringify(before.settings)!==JSON.stringify(fresh.settings)) fresh.settingsSyncUpdatedAt=changedAt;
+    fresh.audit.unshift({id:id(),time:changedAt,action,detail});
     fresh.revision++;
     localStorage.setItem(storageKey,JSON.stringify(fresh));
     return fresh;

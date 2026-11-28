@@ -1,3 +1,4 @@
+Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 import { cycle, effective, TYPES, signedAmount, dayInMonth, distance, today, getPlan, transactionState, holdsCredit, isSpending, nextObligation } from './engine.mjs';
 import { h, icon, btn, actions, money, dateText, monthText, tag, empty, table, page, panel, select, input, states, modes, paymentKinds, sum } from './ui.mjs';
 
@@ -288,11 +289,14 @@ function alerts(data, metrics) {
     panel('الاستحقاقات والمتأخرات','التذكير قبل '+data.settings.reminderDays+' أيام','<div class="upcoming">'+(urgent.map(upcomingRow).join('')||empty('لا توجد استحقاقات قريبة'))+'</div>')+
     panel('المواعيد اللاحقة','بعد فترة التذكير الحالية','<div class="upcoming">'+(later.map(upcomingRow).join('')||empty('لا توجد مواعيد لاحقة'))+'</div>');
 }
-function settings(data) {
-  return page('الإعدادات','انقل بياناتك وخصص التنبيهات وتصنيفات المصروفات.')+
-    panel('نقل البيانات بين الأجهزة','نزّل نسخة احتياطية من الجهاز الأول، وانقل الملف عبر OneDrive أو وسيلة نقل الملفات اللي بتستخدمها، ثم ارفعه على الجهاز الثاني.',
-      '<div class="transfer-actions">'+btn('تنزيل نسخة احتياطية','backup','','primary','download')+
-        btn('رفع نسخة احتياطية','restore')+link('سجل التعديلات','audit')+'</div>')+
+function settings(data,cloud) {
+  return page('الإعدادات','سجّل بحساب Google نفسه على كل جهاز لتظهر بياناتك وتحديثاتك تلقائيًا.')+
+    panel('مزامنة البيانات عبر Google',cloud?.message||'البيانات محفوظة على هذا المتصفح فقط.',
+      '<div class="transfer-actions">'+(cloud?.connected?
+        btn(cloud.busy?'جارٍ المزامنة…':'إيقاف المزامنة على هذا الجهاز','disconnect-cloud','','secondary'):
+        btn(cloud?.configured?'ربط حساب Google':'إعداد ربط Google','connect-cloud','','primary'))+
+        btn('تنزيل نسخة احتياطية','backup','','secondary','download')+
+        btn('رفع نسخة احتياطية','restore')+'</div>')+
     panel('تفضيلات العرض والتنبيهات','',
       '<div class="setting-list"><div class="setting-row"><div><p>حدود استخدام الائتمان</p><small>'+data.settings.thresholds.map(x=>x+'%').join(' · ')+'</small></div>'+link('تعديل','preferences')+'</div>'+
       '<div class="setting-row"><div><p>مدة التوقع وتوقيت التنبيه</p><small>'+data.settings.horizon+' شهر · تذكير قبل '+data.settings.reminderDays+' أيام</small></div>'+link('تعديل','preferences')+'</div>'+
@@ -301,7 +305,7 @@ function settings(data) {
       '<button type="button" title="تعديل" aria-label="'+h('تعديل '+c)+'" data-action="category" data-id="'+h(c)+'">'+icon('edit')+'</button></span>').join('')+'</div>',add('تصنيف جديد','category'));
 }
 
-export function view(name,data,metrics,filters,scope,recentCard,spendingMonth) {
+export function view(name,data,metrics,filters,scope,recentCard,spendingMonth,cloud) {
   switch(name) {
     case 'dashboard':return dashboard(data,metrics,scope,spendingMonth);
     case 'cards':return cards(data,metrics);
@@ -311,7 +315,7 @@ export function view(name,data,metrics,filters,scope,recentCard,spendingMonth) {
     case 'statements':return statements(data,metrics);
     case 'forecast':return forecast(data,metrics);
     case 'alerts':return alerts(data,metrics);
-    case 'settings':return settings(data);
+    case 'settings':return settings(data,cloud);
     default:return '';
   }
 }

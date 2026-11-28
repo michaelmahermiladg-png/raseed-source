@@ -1,0 +1,76 @@
+Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Assumed data model: users/{uid}/raseed/main is a single private app snapshot.
+    // Envelope fields: version (int 1), data (map), updatedAt (ISO-8601 string).
+    // The data map contains the app's version/revision/schema, cards, transactions,
+    // plans, statements, audit records, categories, settings, and optional sync times.
+    // Only the signed-in owner may read or write this document. The app does not delete it.
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function validSettings(settings) {
+      return settings is map
+        && settings.keys().hasAll(['thresholds', 'horizon', 'reminderDays', 'notifications'])
+        && settings.keys().hasOnly(['thresholds', 'horizon', 'reminderDays', 'notifications'])
+        && settings.thresholds is list
+        && settings.thresholds.size() <= 10
+        && settings.horizon is int
+        && settings.horizon >= 1 && settings.horizon <= 120
+        && settings.reminderDays is int
+        && settings.reminderDays >= 0 && settings.reminderDays <= 365
+        && settings.notifications is bool;
+    }
+
+    function validAppData(data) {
+      return data is map
+        && data.keys().hasAll([
+          'version', 'revision', 'schemaVersion', 'categoryLocale', 'cards',
+          'transactions', 'plans', 'statements', 'audit', 'categories', 'settings'
+        ])
+        && data.keys().hasOnly([
+          'version', 'revision', 'schemaVersion', 'categoryLocale', 'cards',
+          'transactions', 'plans', 'statements', 'audit', 'categories', 'settings',
+          'settingsSyncUpdatedAt'
+        ])
+        && data.version is int && data.version == 1
+        && data.revision is int && data.revision >= 0
+        && data.schemaVersion is int && data.schemaVersion >= 0 && data.schemaVersion <= 2
+        && data.categoryLocale is string && data.categoryLocale.size() <= 16
+        && data.cards is list && data.cards.size() <= 200
+        && data.transactions is list && data.transactions.size() <= 10000
+        && data.plans is list && data.plans.size() <= 5000
+        && data.statements is list && data.statements.size() <= 5000
+        && data.audit is list && data.audit.size() <= 10000
+        && data.categories is list && data.categories.size() <= 500
+        && validSettings(data.settings)
+        && (!('settingsSyncUpdatedAt' in data)
+          || (data.settingsSyncUpdatedAt is string && data.settingsSyncUpdatedAt.size() <= 40));
+    }
+
+    function validEnvelope(envelope) {
+      return envelope is map
+        && envelope.keys().hasAll(['version', 'data', 'updatedAt'])
+        && envelope.keys().hasOnly(['version', 'data', 'updatedAt'])
+        && envelope.version is int && envelope.version == 1
+        && envelope.updatedAt is string && envelope.updatedAt.size() <= 40
+        && validAppData(envelope.data);
+    }
+
+    match /users/{userId}/raseed/{documentId} {
+      allow get, list: if isOwner(userId) && documentId == 'main';
+      allow create, update: if isOwner(userId)
+        && documentId == 'main'
+        && validEnvelope(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Deny every path not explicitly covered above.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

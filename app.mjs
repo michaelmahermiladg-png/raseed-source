@@ -1,3 +1,4 @@
+Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 import { evaluate, today, distance, nextDay, formatMoney, major, minor, transactionState, holdsCredit } from './engine.mjs';
 import { loadData, save, demo, storageKey, defaults, storageAccessDenied } from './store.mjs';
 import { createForms } from './forms.mjs';
@@ -5,11 +6,12 @@ import { view, pages, alertList } from './views.mjs';
 import { h, icon, btn, money, dateText, longDate, table, empty, input, field, creditChange } from './ui.mjs';
 import { readBackup } from './backup.mjs';
 import { setupInstall, startInstall, isInstalled } from './install.mjs';
+import { cloudState, cloudConfigured, cloudConnected, connectCloud, disconnectCloud, configureCloud, syncCloudChange } from './cloud.mjs';
 
 const $=selector=>document.querySelector(selector);
 const appUrl=new URL('./',import.meta.url).href;
 const blockedStorageMessage='معاينة الملف هنا لا تسمح بحفظ البيانات. افتح عنوان رصيد المنشور مباشرة في المتصفح، ثم استعد نسختك الاحتياطية من الإعدادات.';
-let data=defaults(), readError, migrationPending;
+let data=defaults(), readError, migrationPending, cloud=cloudState();
 async function reloadData() {
   try {
     ({data,migrationPending}=await loadData());
@@ -55,16 +57,25 @@ function open(title,caption,fields,callback,setup) {
   dialog.scrollTop=0;
   ($('[autofocus]')||newForm.querySelector('input:not([readonly]),select,textarea')||newForm.querySelector('[data-action="close"]')).focus();
 }
+function updateSyncLabel() {
+  const label=$('.local-status');
+  if(!label) return;
+  const dot=label.querySelector('i');
+  label.replaceChildren(dot,document.createTextNode(cloud.connected?
+    (cloud.busy?'جارٍ مزامنة Google…':'البيانات متزامنة مع Google'):'البيانات محفوظة على هذا المتصفح'));
+}
 async function commit(change,action,detail,revision=dialog.open?formRevision:data.revision) {
   if(readError) throw new Error(storageAccessDenied(readError)?blockedStorageMessage:'تعذّر قراءة التخزين الحالي.');
   data=await save(change,action,detail,revision);
   migrationPending=false;
   render();
+  if(cloudConnected()) void syncCloudChange(data);
   return true;
 }
 function render() {
   metrics=data.cards.map(c=>evaluate(data,c));
   const page=pageName();
+  updateSyncLabel();
   $('#crumb').textContent=pages[page][0];
   $('#calendar-date').textContent=longDate();
   $('#nav').innerHTML=Object.entries(pages).filter(([key])=>key!=='settings').map(([key,[label,symbol]])=>
@@ -76,7 +87,7 @@ function render() {
     migrationPending?'البيانات ظاهرة بالتحديث الجديد، لكن المتصفح لم يتمكّن من حفظ ترحيلها.':'';
   const browserLink=blocked&&location.protocol!=='file:'?'<a class="button secondary small" href="'+h(appUrl)+'" target="_blank" rel="noopener">فتح رصيد في المتصفح</a>':'';
   main.innerHTML=(storageNotice?'<div class="notice warn" role="alert">'+h(storageNotice)+' '+browserLink+'</div>':'')+
-    view(page,data,metrics,filters,scope,recentCard,spendingMonth);
+    view(page,data,metrics,filters,scope,recentCard,spendingMonth,cloud);
 }
 const forms=createForms({getData:()=>data,getMetrics:()=>metrics,open,commit,flash,navigate});
 
@@ -325,6 +336,12 @@ const handlers={
   preferences:forms.preferences,category:forms.category,delete:remove,undo,audit,restore,
   install:installApp,
   backup:()=>download('raseed-backup-'+today()+'.json','application/json',JSON.stringify(data,null,2)),
+  'connect-cloud':async ()=>{
+    if(!cloudConfigured()) throw new Error('يلزم إنشاء مشروع Firebase وربط التطبيق به أولًا.');
+    await connectCloud();
+    flash('تم ربط رصيد بـGoogle. سجّل بالحساب نفسه على أجهزتك لمزامنة البيانات.');
+  },
+  'disconnect-cloud':disconnectCloud,
   notifications:enableNotifications,calendar:exportCalendar,
   demo:async ()=>{
     if(data.cards.length) return;
@@ -366,6 +383,17 @@ window.addEventListener('storage',async event=>{
   render();
 });
 window.addEventListener('focus',checkNotifications);
+configureCloud({
+  getData:()=>data,
+  applyRemote:remote=>{
+    data=remote;
+    localStorage.setItem(storageKey,JSON.stringify(data));
+    readError=null;
+    migrationPending=false;
+    render();
+  },
+  onStatus:status=>{cloud=status;updateSyncLabel();if(pageName()==='settings') render();}
+});
 document.querySelectorAll('[data-icon]').forEach(node=>{node.innerHTML=icon(node.dataset.icon);});
 setupInstall($('#install-app'));
 render();
