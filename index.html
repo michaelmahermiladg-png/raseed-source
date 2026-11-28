@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-raseed-shell>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="رصيد، مدير شخصي لبطاقات الائتمان والأقساط والسداد">
+<meta name="theme-color" content="#15142a">
+<title>رصيد — مدير بطاقات الائتمان</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/raseed-192.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#dashboard">
+      <span class="brand-icon" data-icon="wallet"></span>
+      <span><strong>رصيد<span class="brand-dot">.</span></strong><small>مدير بطاقات الائتمان</small></span>
+    </a>
+    <nav id="nav" aria-label="أقسام التطبيق"></nav>
+    <div class="sidebar-foot">
+      <button class="settings-link" data-nav="settings"><span data-icon="settings"></span> الإعدادات</button>
+      <span class="local-status"><i></i> البيانات محفوظة على هذا المتصفح</span>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="crumb"><button class="icon-btn menu" data-action="menu" aria-label="القائمة" data-icon="menu"></button><span>إدارة الائتمان</span><span class="slash">/</span><strong id="crumb"></strong></div>
+      <div class="top-actions">
+        <span id="calendar-date" class="today"></span>
+        <button id="install-app" type="button" class="button secondary install-button" data-action="install" hidden><span data-icon="download"></span> تثبيت التطبيق</button>
+        <button class="icon-btn bell" aria-label="التنبيهات" title="التنبيهات" data-nav="alerts" data-icon="bell"></button>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"><form id="form">
+  <header class="dialog-head"><div><h2 id="dialog-title"></h2><p id="dialog-caption"></p></div><button type="button" class="icon-btn" data-action="close" aria-label="إغلاق" data-icon="close"></button></header>
+  <div id="fields" class="dialog-body"></div>
+  <p id="form-error" role="alert" class="form-error"></p>
+  <footer class="dialog-foot"><button type="submit" class="button primary" id="submit">حفظ</button><button type="button" class="button secondary" data-action="close">إلغاء</button></footer>
+</form></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
