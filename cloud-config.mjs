@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 // Copy the Firebase web app config from Firebase Console > Project settings > Your apps.
 // These browser config values are public; Firestore Security Rules protect each user's data.
 export const firebaseConfig={

@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 const root = new URL(self.registration.scope);
 const shell = new URL('index.html',root).href;
 const assets = new Set([

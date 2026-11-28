@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 import { evaluate, today, distance, nextDay, formatMoney, major, minor, transactionState, holdsCredit } from './engine.mjs';
 import { loadData, save, demo, storageKey, defaults, storageAccessDenied } from './store.mjs';
 import { createForms } from './forms.mjs';

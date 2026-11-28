@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 import { cycle, effective, TYPES, signedAmount, dayInMonth, distance, today, getPlan, transactionState, holdsCredit, isSpending, nextObligation } from './engine.mjs';
 import { h, icon, btn, actions, money, dateText, monthText, tag, empty, table, page, panel, select, input, states, modes, paymentKinds, sum } from './ui.mjs';
 

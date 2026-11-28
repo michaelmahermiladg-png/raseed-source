@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 import { CATEGORIES, EXTRA_CATEGORIES, arabicCategory, dayInMonth, today, schedule } from './engine.mjs';
 
 export const storageKey='raseed.credit.v1:'+new URL('./',import.meta.url).pathname;

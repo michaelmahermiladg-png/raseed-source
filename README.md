@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 # رصيد
 
 تطبيق عربي لإدارة بطاقات الائتمان وحركات الصرف والسداد والأقساط. هذه نسخة مستقلة من الكود، تبدأ بسجل فارغ. لا تحتاج إلى حساب رصيد أو مفاتيح API أو قاعدة بيانات لتشغيلها.
