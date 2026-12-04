@@ -1,11 +1,10 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 const root = new URL(self.registration.scope);
 const shell = new URL('index.html',root).href;
 const assets = new Set([
-  'app.mjs','backup.mjs','cloud.mjs','cloud-config.mjs','engine.mjs','forms.mjs','install.mjs','store.mjs',
+  'app.mjs','backup.mjs','cloud.mjs','cloud-config.mjs','engine.mjs','forms.mjs','install.mjs','lock.mjs','store.mjs',
   'style.css','ui.mjs','views.mjs','manifest.webmanifest','icons/raseed-192.png','icons/raseed-512.png'
 ].map(path=>new URL(path,root).href));
-const cacheName = 'raseed-app-v2:'+root.pathname;
+const cacheName = 'raseed-app-v3:'+root.pathname;
 
 function isAppResponse(response, html) {
   return response.ok && !response.redirected &&

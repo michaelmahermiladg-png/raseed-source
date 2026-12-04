@@ -56,3 +56,14 @@ dialog{padding:0;border:1px solid var(--line);border-radius:19px;width:min(690px
 .recent-spending li{flex-wrap:wrap}
 .spending-controls{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px}
 @media(max-width:490px){.spending-controls{width:100%}}
+
+.lock-screen{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:22px;background:linear-gradient(160deg,#17162e 10%,#2c2357 65%,#3d2b74 100%)}
+html[data-unlocked] .lock-screen{display:none!important}
+.lock-card{width:min(360px,100%);display:grid;gap:13px;text-align:center;background:var(--paper);border-radius:20px;padding:26px 22px;box-shadow:0 24px 80px #08051e80}
+.lock-brand{font-size:31px;line-height:1;letter-spacing:-.6px}
+.lock-card p{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.lock-card .field{text-align:start}
+.lock-card .checkbox{justify-content:center;font-size:12px;font-weight:400;color:var(--muted)}
+.lock-card input[name="code"]{text-align:center;font-size:22px;letter-spacing:9px;min-height:52px;padding-inline:9px 0}
+.lock-card .form-error{padding:0;margin:0;font-size:12px}
+.lock-card .button{min-height:46px;font-size:15px}

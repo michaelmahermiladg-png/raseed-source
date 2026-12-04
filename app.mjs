@@ -5,6 +5,7 @@ import { view, pages, alertList } from './views.mjs';
 import { h, icon, btn, money, dateText, longDate, table, empty, input, field, creditChange } from './ui.mjs';
 import { readBackup } from './backup.mjs';
 import { setupInstall, startInstall, isInstalled } from './install.mjs';
+import { unlockGate } from './lock.mjs';
 import { cloudState, cloudConfigured, cloudConnected, connectCloud, disconnectCloud, configureCloud, syncCloudChange } from './cloud.mjs';
 
 const $=selector=>document.querySelector(selector);
@@ -17,6 +18,7 @@ async function reloadData() {
     readError=null;
   } catch(error) {readError=error;}
 }
+await unlockGate();
 await reloadData();
 let metrics=[], scope, recentCard, spendingMonth, submit, onToast, task, formRevision, formEvents;
 let filters={transactions:{},payments:{}};

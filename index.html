@@ -9,9 +9,22 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/raseed-192.png">
 <link rel="stylesheet" href="style.css">
+<script>try{if(localStorage.getItem('raseed.lock.v1')==='1')document.documentElement.dataset.unlocked=''}</script>
 <script type="module" src="app.mjs"></script>
 </head>
 <body>
+<div class="lock-screen" id="lock">
+  <form class="lock-card">
+    <strong class="lock-brand">رصيد<span class="brand-dot">.</span></strong>
+    <p>أدخل كود الدخول للمتابعة.</p>
+    <label class="field">كود الدخول
+      <input name="code" type="password" inputmode="numeric" autocomplete="off" maxlength="4" required autofocus aria-label="كود الدخول" dir="ltr">
+    </label>
+    <label class="checkbox"><input name="remember" type="checkbox"> حفظ الكود على هذا الجهاز</label>
+    <p class="form-error" role="alert"></p>
+    <button class="button primary" type="submit">دخول</button>
+  </form>
+</div>
 <div class="shell">
   <aside class="sidebar" id="sidebar">
     <a class="brand" href="#dashboard">
