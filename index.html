@@ -9,7 +9,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/raseed-192.png">
 <link rel="stylesheet" href="style.css">
-<script>try{if(localStorage.getItem('raseed.lock.v1')==='1')document.documentElement.dataset.unlocked=''}</script>
+<script>try{var t=Number(localStorage.getItem('raseed.lock.v1'));if(t&&Date.now()-t<18e5)document.documentElement.dataset.unlocked=''}</script>
 <script type="module" src="app.mjs"></script>
 </head>
 <body>
