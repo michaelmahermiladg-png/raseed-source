@@ -26,12 +26,12 @@ function makeServices() {
 }
 
 function hasRecords(data) {
-  return Boolean(data?.cards?.length||data?.transactions?.length||data?.plans?.length||data?.statements?.length);
+  return Boolean(data?.cards?.length||data?.transactions?.length||data?.plans?.length||data?.statements?.length||data?.reminders?.length);
 }
 
 function mergeRecords(remote,local) {
   const merged={...structuredClone(remote),revision:Math.max(remote.revision||0,local.revision||0)};
-  for(const key of ['cards','transactions','plans','statements']) {
+  for(const key of ['cards','transactions','plans','statements','reminders']) {
     const values=new Map((remote[key]||[]).map(item=>[item.id,item]));
     for(const item of local[key]||[]) {
       const prior=values.get(item.id);
@@ -55,7 +55,7 @@ function sameData(a,b) {
   const normalize=data=>{
     const copy=structuredClone(data);
     delete copy.revision;
-    for(const key of ['cards','transactions','plans','statements','audit','categories']) {
+    for(const key of ['cards','transactions','plans','statements','reminders','audit','categories']) {
       if(Array.isArray(copy[key])) copy[key].sort((x,y)=>String(x.id||x).localeCompare(String(y.id||y)));
     }
     return JSON.stringify(copy);

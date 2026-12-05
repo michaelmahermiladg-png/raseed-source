@@ -2,7 +2,7 @@ import { CATEGORIES, EXTRA_CATEGORIES, arabicCategory, dayInMonth, today, schedu
 
 export const storageKey='raseed.credit.v1:'+new URL('./',import.meta.url).pathname;
 export const defaults=()=>({
-  version:1,revision:0,schemaVersion:migrations.length,categoryLocale:'ar',cards:[],transactions:[],plans:[],statements:[],audit:[],
+  version:1,revision:0,schemaVersion:migrations.length,categoryLocale:'ar',cards:[],transactions:[],plans:[],statements:[],reminders:[],audit:[],
   categories:[...CATEGORIES],settings:{thresholds:[50,75,90],horizon:12,reminderDays:7,notifications:false}
 });
 export const id=()=>crypto.randomUUID();
@@ -29,6 +29,7 @@ export function migrateData(data) {
     throw new Error('إصدار البيانات المخزنة غير مدعوم.');
   }
   for(const migrate of migrations.slice(version)) migrate(data);
+  if(!Array.isArray(data.reminders)) data.reminders=[];
   data.schemaVersion=migrations.length;
   return data;
 }
@@ -82,7 +83,7 @@ export async function save(change,action,detail,revision) {
     const before=JSON.parse(JSON.stringify(fresh));
     change(fresh);
     const changedAt=new Date().toISOString();
-    for(const key of ['cards','transactions','plans','statements']) {
+    for(const key of ['cards','transactions','plans','statements','reminders']) {
       const old=new Map((before[key]||[]).map(item=>[item.id,item]));
       for(const item of fresh[key]||[]) {
         const prior=old.get(item.id);

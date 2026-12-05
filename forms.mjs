@@ -462,5 +462,27 @@ export function createForms({getData,getMetrics,open,commit,flash,navigate}) {
         },old?'تعديل تصنيف':'إضافة تصنيف',name);
       });
   }
-  return {card,opening,limit,transaction,plan,settle,statement,allocation,preferences,category};
+  function reminder(key) {
+    const old=find(getData().reminders,key);
+    const pad=n=>String(n).padStart(2,'0');
+    const nextHour=new Date(Date.now()+60*60*1000);
+    const suggested=nextHour.getFullYear()+'-'+pad(nextHour.getMonth()+1)+'-'+pad(nextHour.getDate())+'T'+pad(nextHour.getHours())+':00';
+    open(old?'تعديل التذكير':'تذكير جديد','يوصلك تنبيه في الموعد ده وأنت فاتح رصيد على الجهاز.',
+      field('عنوان التذكير',text('title',old?.title,120))+
+      field('التاريخ',date('date',old?.at.slice(0,10)||suggested.slice(0,10)))+
+      field('الوقت',input('time',old?.at.slice(11,16)||suggested.slice(11,16),'time','required'))+
+      field('ملاحظة',textArea('note',old?.note||'','maxlength="700"'),'اختياري',true)+
+      '<p class="hint wide">الإشعارات بتظهر لما رصيد يبقى مفتوح على الجهاز. لو الجهاز مقفول، التذكير هيفضل ظاهر في صفحة التذكيرات.</p>',
+      v=>{
+        expect(v.title,'اكتب عنوان التذكير.');
+        ensureDate(v.date,'تاريخ التذكير غير صالح.');
+        expect(/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time),'اختر وقتًا صحيحًا.');
+        const at=v.date+'T'+v.time;
+        expect(Number.isFinite(Date.parse(at)),'موعد التذكير غير صالح.');
+        if(!old) expect(Date.parse(at)>Date.now(),'اختر موعدًا في المستقبل.');
+        const record={...old,id:old?.id||id(),title:v.title,note:v.note||'',at,deleted:false,createdAt:old?.createdAt||new Date().toISOString()};
+        return commit(d=>setRecord(d.reminders,record),old?'تعديل تذكير':'إضافة تذكير',v.title+' · '+at.replace('T',' '));
+      });
+  }
+  return {card,opening,limit,transaction,plan,settle,statement,allocation,preferences,category,reminder};
 }

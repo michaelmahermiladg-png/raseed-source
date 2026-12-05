@@ -82,7 +82,7 @@ function render() {
   $('#nav').innerHTML=Object.entries(pages).filter(([key])=>key!=='settings').map(([key,[label,symbol]])=>
     '<button type="button" class="nav-item '+(key===page?'active':'')+'" data-nav="'+key+'" '+(key===page?'aria-current="page"':'')+'>'+icon(symbol)+h(label)+'</button>').join('');
   $('.settings-link').classList.toggle('active',page==='settings');
-  $('.bell').classList.toggle('signal',alertList(metrics).some(x=>x.days<=data.settings.reminderDays));
+  $('.bell').classList.toggle('signal',alertList(metrics).some(x=>x.days<=data.settings.reminderDays)||dueReminders().length>0);
   const blocked=storageAccessDenied(readError);
   const storageNotice=blocked?blockedStorageMessage:readError?'تعذّر قراءة بيانات المتصفح. '+readError.message:
     migrationPending?'البيانات ظاهرة بالتحديث الجديد، لكن المتصفح لم يتمكّن من حفظ ترحيلها.':'';
@@ -195,14 +195,19 @@ async function enableNotifications() {
   flash('تم تفعيل إشعارات المتصفح أثناء فتح التطبيق.');
   checkNotifications();
 }
+function dueReminders() {
+  const now=Date.now();
+  return data.reminders.filter(r=>!r.deleted&&Date.parse(r.at)<=now);
+}
 function checkNotifications() {
-  if(!data.settings.notifications||!('Notification' in window)||Notification.permission!=='granted') return;
+  const canNotify=data.settings.notifications&&'Notification' in window&&Notification.permission==='granted';
   try {
     const key='raseed.reminded.v1';
     const now=today();
     const prior=JSON.parse(localStorage.getItem(key)||'{}');
     const delivered=Object.fromEntries(Object.entries(prior).filter(([,day])=>distance(day,now)<60));
     for(const event of alertList(metrics).filter(x=>x.days<=data.settings.reminderDays)) {
+      if(!canNotify) break;
       const phase=event.days<0?'overdue':event.days===0?'today':'upcoming';
       const signature=event.card.id+event.due+phase;
       if(delivered[signature]) continue;
@@ -210,6 +215,15 @@ function checkNotifications() {
         body:event.card.name+' · '+event.due+' · '+formatMoney(event.amount,event.card.currency),tag:signature
       });
       delivered[signature]=now;
+    }
+    for(const reminder of dueReminders()) {
+      const signature='reminder:'+reminder.id+':'+reminder.at;
+      if(delivered[signature]) continue;
+      delivered[signature]=now;
+      flash('تذكير · '+reminder.title);
+      if(canNotify) new Notification('رصيد — تذكير',{
+        body:reminder.title+(reminder.note?' · '+reminder.note:''),tag:signature
+      });
     }
     localStorage.setItem(key,JSON.stringify(delivered));
   } catch { /* In-app reminders remain available if OS notifications are unavailable. */ }
@@ -275,7 +289,7 @@ function restore() {
       const incoming=await readBackup(v.file);
       return commit(d=>{
         const revision=d.revision;
-        Object.assign(d,incoming,{revision});
+        Object.assign(d,incoming,{revision,reminders:incoming.reminders.length?incoming.reminders:d.reminders});
       },'استعادة نسخة','السجلات المحلية');
     },form=>{
       const fileInput=form.elements.file;
@@ -315,6 +329,17 @@ function remove(id) {
     });
   $('#submit').textContent='حذف';
 }
+function removeReminder(id) {
+  const reminder=data.reminders.find(r=>r.id===id);
+  open('حذف التذكير',reminder.title+' · '+reminder.at.replace('T',' '),
+    '<p class="hint wide">هيتشال من كل الأجهزة بعد المزامنة.</p>',
+    async ()=>{
+      await commit(d=>{d.reminders.find(r=>r.id===id).deleted=true;},'حذف تذكير',reminder.title);
+      dialog.close();
+      flash('تم حذف التذكير.');
+    });
+  $('#submit').textContent='حذف';
+}
 function removeDemo() {
   open('حذف البيانات التجريبية','ستُحذف البطاقات التجريبية والحركات المرتبطة بها.',
     '<p class="hint wide">تعرف على البطاقات التجريبية من التنبيه أعلى لوحة المتابعة.</p>',
@@ -335,6 +360,7 @@ const handlers={
   plan:forms.plan,convert:key=>forms.plan('',{source:data.transactions.find(x=>x.id===key)}),
   statement:forms.statement,settle:forms.settle,allocation:forms.allocation,
   preferences:forms.preferences,category:forms.category,delete:remove,undo,audit,restore,
+  reminder:forms.reminder,'delete-reminder':removeReminder,
   install:installApp,
   backup:()=>download('raseed-backup-'+today()+'.json','application/json',JSON.stringify(data,null,2)),
   'connect-cloud':async ()=>{

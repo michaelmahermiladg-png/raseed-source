@@ -67,3 +67,11 @@ html[data-unlocked] .lock-screen{display:none!important}
 .lock-card input[name="code"]{text-align:center;font-size:22px;letter-spacing:9px;min-height:52px;padding-inline:9px 0}
 .lock-card .form-error{padding:0;margin:0;font-size:12px}
 .lock-card .button{min-height:46px;font-size:15px}
+
+.reminder-list{display:grid;gap:8px}
+.reminder-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:11px}
+.reminder-body{flex:1;min-width:0}
+.reminder-body strong,.reminder-body small{display:block;overflow-wrap:anywhere}
+.reminder-body small{color:var(--muted);margin-top:4px;line-height:1.6}
+.reminder-row .actions{margin-inline-start:auto;flex-wrap:nowrap}
+@media(max-width:560px){.reminder-row{align-items:flex-start;flex-wrap:wrap}.reminder-row .actions{margin-inline-start:0;width:100%}}

@@ -4,7 +4,7 @@ import { h, icon, btn, actions, money, dateText, monthText, tag, empty, table, p
 export const pages = {
   dashboard:['نظرة عامة','dashboard'],cards:['البطاقات','card'], transactions:['الحركات','arrows'],
   installments:['الأقساط','layers'],payments:['السداد','wallet'],statements:['كشوف الحساب','file'],
-  forecast:['الالتزامات الشهرية','chart'], alerts:['التنبيهات','bell'], settings:['الإعدادات','settings']
+  forecast:['الالتزامات الشهرية','chart'], alerts:['التنبيهات','bell'], reminders:['التذكيرات','clock'], settings:['الإعدادات','settings']
 };
 const add=(text,action,id='')=>btn(text,action,id,'primary','plus');
 const link=(text,action,id='')=>btn(text,action,id,'text-button small');
@@ -288,6 +288,25 @@ function alerts(data, metrics) {
     panel('الاستحقاقات والمتأخرات','التذكير قبل '+data.settings.reminderDays+' أيام','<div class="upcoming">'+(urgent.map(upcomingRow).join('')||empty('لا توجد استحقاقات قريبة'))+'</div>')+
     panel('المواعيد اللاحقة','بعد فترة التذكير الحالية','<div class="upcoming">'+(later.map(upcomingRow).join('')||empty('لا توجد مواعيد لاحقة'))+'</div>');
 }
+const reminderWhen=at=>new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'})
+  .format(new Date(at));
+function reminders(data) {
+  const list=data.reminders.filter(r=>!r.deleted);
+  const now=Date.now();
+  const upcoming=list.filter(r=>Date.parse(r.at)>now).sort((a,b)=>a.at.localeCompare(b.at));
+  const past=list.filter(r=>Date.parse(r.at)<=now).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,20);
+  const row=r=>'<div class="reminder-row"><span class="metric-icon">'+icon('clock')+'</span>'+
+    '<div class="reminder-body"><strong>'+h(r.title)+'</strong><small>'+h(reminderWhen(r.at))+(r.note?' · '+h(r.note):'')+'</small></div>'+
+    (Date.parse(r.at)<=now?tag('فات','dim'):'')+
+    '<div class="actions">'+link('تعديل','reminder',r.id)+btn('حذف','delete-reminder',r.id,'text-button small danger')+'</div></div>';
+  return page('التذكيرات','مواعيد شخصية بتختارها، وتوصلك في وقتها.',
+    actions(btn(data.settings.notifications?'إيقاف إشعارات المتصفح':'تفعيل إشعارات المتصفح','notifications','','secondary','bell'),add('تذكير جديد','reminder')))+
+    '<div class="notice">'+h('الإشعارات بتظهر أثناء فتح رصيد على الجهاز (التطبيق أو المتصفح). التذكير بيفضل ظاهر هنا حتى لو الجهاز كان مقفول وقت الموعد.')+'</div>'+
+    panel('التذكيرات القادمة','مرتبة حسب الموعد',
+      upcoming.length?'<div class="reminder-list">'+upcoming.map(row).join('')+'</div>':
+        empty('لا توجد تذكيرات قادمة','أضف تذكيرًا بموعد محدد.',add('إضافة تذكير','reminder')))+
+    (past.length?panel('تذكيرات فاتت','آخر 20 موعدًا','<div class="reminder-list">'+past.map(row).join('')+'</div>'):'');
+}
 function settings(data,cloud) {
   return page('الإعدادات','سجّل بحساب Google نفسه على كل جهاز لتظهر بياناتك وتحديثاتك تلقائيًا.')+
     panel('مزامنة البيانات عبر Google',cloud?.message||'البيانات محفوظة على هذا المتصفح فقط.',
@@ -314,6 +333,7 @@ export function view(name,data,metrics,filters,scope,recentCard,spendingMonth,cl
     case 'statements':return statements(data,metrics);
     case 'forecast':return forecast(data,metrics);
     case 'alerts':return alerts(data,metrics);
+    case 'reminders':return reminders(data);
     case 'settings':return settings(data,cloud);
     default:return '';
   }

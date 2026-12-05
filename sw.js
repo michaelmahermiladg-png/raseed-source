@@ -4,7 +4,7 @@ const assets = new Set([
   'app.mjs','backup.mjs','cloud.mjs','cloud-config.mjs','engine.mjs','forms.mjs','install.mjs','lock.mjs','store.mjs',
   'style.css','ui.mjs','views.mjs','manifest.webmanifest','icons/raseed-192.png','icons/raseed-512.png'
 ].map(path=>new URL(path,root).href));
-const cacheName = 'raseed-app-v4:'+root.pathname;
+const cacheName = 'raseed-app-v5:'+root.pathname;
 
 function isAppResponse(response, html) {
   return response.ok && !response.redirected &&

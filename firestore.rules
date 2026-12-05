@@ -4,7 +4,7 @@ service cloud.firestore {
     // Assumed data model: users/{uid}/raseed/main is a single private app snapshot.
     // Envelope fields: version (int 1), data (map), updatedAt (ISO-8601 string).
     // The data map contains the app's version/revision/schema, cards, transactions,
-    // plans, statements, audit records, categories, settings, and optional sync times.
+    // plans, statements, reminders, audit records, categories, settings, and optional sync times.
     // Only the signed-in owner may read or write this document. The app does not delete it.
 
     function isOwner(userId) {
@@ -32,7 +32,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'version', 'revision', 'schemaVersion', 'categoryLocale', 'cards',
-          'transactions', 'plans', 'statements', 'audit', 'categories', 'settings',
+          'transactions', 'plans', 'statements', 'reminders', 'audit', 'categories', 'settings',
           'settingsSyncUpdatedAt'
         ])
         && data.version is int && data.version == 1
@@ -45,6 +45,7 @@ service cloud.firestore {
         && data.statements is list && data.statements.size() <= 5000
         && data.audit is list && data.audit.size() <= 10000
         && data.categories is list && data.categories.size() <= 500
+        && (!('reminders' in data) || (data.reminders is list && data.reminders.size() <= 2000))
         && validSettings(data.settings)
         && (!('settingsSyncUpdatedAt' in data)
           || (data.settingsSyncUpdatedAt is string && data.settingsSyncUpdatedAt.size() <= 40));
