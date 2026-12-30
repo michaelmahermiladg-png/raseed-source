@@ -1,5 +1,6 @@
 import { evaluate, today, distance, nextDay, formatMoney, major, minor, transactionState, holdsCredit } from './engine.mjs';
-import { loadData, save, demo, storageKey, defaults, storageAccessDenied } from './store.mjs';
+import { loadData, save, id as newId, demo, storageKey, defaults, storageAccessDenied } from './store.mjs';
+import { parseBankMessages } from './sms.mjs';
 import { createForms } from './forms.mjs';
 import { view, pages, alertList } from './views.mjs';
 import { h, icon, btn, money, dateText, longDate, table, empty, input, field, creditChange } from './ui.mjs';
@@ -22,6 +23,50 @@ await unlockGate();
 await reloadData();
 let metrics=[], scope, recentCard, spendingMonth, submit, onToast, task, formRevision, formEvents;
 let filters={transactions:{},payments:{}};
+let syncState={text:'',date:'',result:null};
+function parseSmsDraft() {
+  syncState.result=parseBankMessages(syncState.text,{cards:data.cards,existing:data.transactions,today:today(),dateFilter:syncState.date});
+}
+function takeSharedText() {
+  if(!location.search) return;
+  const params=new URLSearchParams(location.search);
+  const text=params.get('text')?.trim()||[params.get('title'),params.get('url')].map(x=>(x||'').trim()).filter(Boolean).join('\n');
+  try {history.replaceState(null,'',location.pathname+(text?'#sync':location.hash));}
+  catch {if(text) location.hash='sync';}
+  if(!text) return;
+  syncState={text,date:'',result:null};
+  try {parseSmsDraft();} catch {syncState.result=null;}
+}
+function importSms(form) {
+  const result=syncState.result;
+  if(!result) throw new Error('اضغط مزامنة أولًا لمراجعة الرسائل.');
+  const picked=new FormData(form).getAll('item').map(Number).filter(Number.isInteger);
+  if(!picked.length) throw new Error('اختر حركة واحدة على الأقل.');
+  const existingKeys=new Set(data.transactions.filter(t=>!t.deleted&&t.smsKey).map(t=>t.smsKey));
+  const records=[];
+  for(const index of picked) {
+    const item=result.items[index];
+    if(!item||existingKeys.has(item.key)) continue;
+    const chosen=form.elements['card-'+index]?.value||'';
+    const card=data.cards.find(c=>c.id===(item.cardId||chosen));
+    if(!card) throw new Error('اختار بطاقة للحركة: '+(item.merchant||item.amountText+' جم')+' بتاريخ '+item.date+'.');
+    let amount;
+    try {amount=minor(item.amountText,card.currency);}
+    catch {throw new Error('مبلغ الرسالة ('+item.amountText+') مش مناسب لعملة بطاقة '+card.name+'.');}
+    const isPayment=item.kind==='payment';
+    const record={id:newId(),card:card.id,date:item.date,posting:item.date,amount,type:item.kind,
+      merchant:isPayment?(item.channel||'رسالة البنك'):item.merchant,method:isPayment?(item.channel||'رسالة البنك'):'',
+      paymentKind:isPayment?'partial':'',status:'posted',category:'',
+      ...(isPayment?{paymentMonth:item.date.slice(0,7)}:{}),
+      notes:[item.time?'الساعة '+item.time:'',item.raw].filter(Boolean).join(' · ').slice(0,700),due:'',smsKey:item.key};
+    existingKeys.add(item.key);
+    records.push(record);
+  }
+  if(!records.length) throw new Error('الحركات المختارة مسجّلة بالفعل.');
+  const detail=records.map(r=>r.merchant||'حركة').join('، ').slice(0,300);
+  return commit(d=>{d.transactions.push(...records);},'مزامنة رسائل البنك',detail)
+    .then(()=>{syncState={text:'',date:'',result:null};navigate('transactions');flash('تمت إضافة '+records.length+' حركة من رسائل البنك.');});
+}
 const dialog=$('#dialog');
 const form=$('#form').cloneNode(true);
 const main=$('#main');
@@ -88,7 +133,7 @@ function render() {
     migrationPending?'البيانات ظاهرة بالتحديث الجديد، لكن المتصفح لم يتمكّن من حفظ ترحيلها.':'';
   const browserLink=blocked&&location.protocol!=='file:'?'<a class="button secondary small" href="'+h(appUrl)+'" target="_blank" rel="noopener">فتح رصيد في المتصفح</a>':'';
   main.innerHTML=(storageNotice?'<div class="notice warn" role="alert">'+h(storageNotice)+' '+browserLink+'</div>':'')+
-    view(page,data,metrics,filters,scope,recentCard,spendingMonth,cloud);
+    view(page,data,metrics,filters,scope,recentCard,spendingMonth,cloud,syncState);
 }
 const forms=createForms({getData:()=>data,getMetrics:()=>metrics,open,commit,flash,navigate});
 
@@ -376,6 +421,17 @@ const handlers={
     await commit(d=>{d.cards.push(...sample.cards);d.transactions.push(...sample.transactions);d.plans.push(...sample.plans);},'إضافة عينة تجريبية','لوحة المتابعة');
   },
   'remove-demo':removeDemo, 'clear-filter':key=>{filters[key]={};render();},
+  'paste-sms':async ()=>{
+    let text;
+    try {text=await navigator.clipboard.readText();}
+    catch {return flash('المتصفح رفض قراءة الحافظة. الصق الرسائل يدويًا في الخانة.');}
+    if(!text?.trim()) return flash('الحافظة فاضية.');
+    const current=syncState.text.trim();
+    syncState.text=current?current+'\n'+text.trim():text.trim();
+    parseSmsDraft();
+    navigate('sync');
+  },
+  'clear-sms':()=>{syncState={text:'',date:'',result:null};navigate('sync');},
   spending:card=>{filters.transactions={card,spending:'on'};navigate('transactions');},
   go:navigate,scope:key=>{scope=key;navigate('dashboard');},
   toast:()=>onToast?.(),close:()=>dialog.close(),
@@ -388,10 +444,31 @@ document.addEventListener('click',async event=>{
   try {await handlers[button.dataset.action]?.(button.dataset.id??'');}
   catch(error) {flash(error.message);}
 });
-main.addEventListener('submit',event=>{
-  if(event.target.id!=='filters') return;
+main.addEventListener('submit',async event=>{
+  const target=event.target;
+  if(target.id==='sync-form') {
+    event.preventDefault();
+    const values=Object.fromEntries(new FormData(target));
+    syncState.text=(values.messages||'').trim();
+    syncState.date=values.date||'';
+    if(!syncState.text) {syncState.result=null;render();return flash('الصق رسائل البنك أولًا.');}
+    parseSmsDraft();
+    render();
+    return;
+  }
+  if(target.id==='sync-import-form') {
+    event.preventDefault();
+    const button=target.querySelector('button[type="submit"]');
+    if(button?.disabled) return;
+    if(button) button.disabled=true;
+    try {await importSms(target);}
+    catch(error) {flash(error.message);}
+    finally {if(button?.isConnected) button.disabled=false;}
+    return;
+  }
+  if(target.id!=='filters') return;
   event.preventDefault();
-  filters[event.target.dataset.mode]=Object.fromEntries(new FormData(event.target));
+  filters[target.dataset.mode]=Object.fromEntries(new FormData(target));
   render();
   $('#filters input, #filters select')?.focus();
 });
@@ -423,6 +500,7 @@ configureCloud({
 });
 document.querySelectorAll('[data-icon]').forEach(node=>{node.innerHTML=icon(node.dataset.icon);});
 setupInstall($('#install-app'));
+takeSharedText();
 render();
 checkNotifications();
 let renderedDay=today();

@@ -4,7 +4,7 @@ import { h, icon, btn, actions, money, dateText, monthText, tag, empty, table, p
 export const pages = {
   dashboard:['نظرة عامة','dashboard'],cards:['البطاقات','card'], transactions:['الحركات','arrows'],
   installments:['الأقساط','layers'],payments:['السداد','wallet'],statements:['كشوف الحساب','file'],
-  forecast:['الالتزامات الشهرية','chart'], alerts:['التنبيهات','bell'], reminders:['التذكيرات','clock'], settings:['الإعدادات','settings']
+  forecast:['الالتزامات الشهرية','chart'], alerts:['التنبيهات','bell'], reminders:['التذكيرات','clock'], sync:['مزامنة الرسائل','download'], settings:['الإعدادات','settings']
 };
 const add=(text,action,id='')=>btn(text,action,id,'primary','plus');
 const link=(text,action,id='')=>btn(text,action,id,'text-button small');
@@ -216,7 +216,7 @@ function transactions(data, metrics, filter, recentCard, payments=false) {
     '<button class="button secondary small" type="submit">تصفية</button>'+link('مسح','clear-filter',mode)+'</form>';
   const headings=payments?['تاريخ الدفع','شهر الاستحقاق','البطاقة','المبلغ','النوع','الطريقة','الاعتماد','الحالة','الإجراءات']
     :['تاريخ العملية','التسجيل البنكي','التاجر','البطاقة','التصنيف','النوع','المبلغ','الاستحقاق المتوقع','الحالة','الإجراءات'];
-  const controls=actions(link('سجل التعديلات والمحذوفات','audit'),add(payments?'تسجيل سداد':'إضافة حركة',payments?'payment':'transaction'));
+  const controls=actions(link('مزامنة رسائل البنك','go','sync'),link('سجل التعديلات والمحذوفات','audit'),add(payments?'تسجيل سداد':'إضافة حركة',payments?'payment':'transaction'));
   return page(title,payments?'سجّل مدفوعاتك واعتماد البنك وراجع توزيعها.':'سجّل عملياتك اليومية وابحث فيها حسب التاريخ أو البطاقة أو التاجر.',controls)+
     (balance ? '<section class="panel ledger-balance" aria-label="رصيد البطاقة">'+
       '<div><span class="muted">البطاقة</span><strong>'+h(balance.card.name)+'</strong></div>'+
@@ -307,6 +307,50 @@ function reminders(data) {
         empty('لا توجد تذكيرات قادمة','أضف تذكيرًا بموعد محدد.',add('إضافة تذكير','reminder')))+
     (past.length?panel('تذكيرات فاتت','آخر 20 موعدًا','<div class="reminder-list">'+past.map(row).join('')+'</div>'):'');
 }
+function smsSync(data,state) {
+  const result=state?.result;
+  const items=result?.items||[];
+  const ignored=result?.ignored||[];
+  const intro='<div class="notice">'+h('الصق رسائل البنك الأهلي اللي بتوصلك على الموبايل، أو شارك الرسالة من تطبيق الرسائل واختار «رصيد». كل رسالة بتتحوّل لحركة بنفس تفاصيل الحركة اللي بتسجّلها بنفسك، وبتتربط بالبطاقة عن طريق آخر 4 أرقام.')+'</div>';
+  const form='<form class="sync-form" id="sync-form">'+
+    '<label class="field wide"><span>رسائل البنك</span><textarea name="messages" dir="auto" placeholder="تم خصم 627.45 جم من بطاقة الائتمان رقم 9061 ..." required>'+h(state?.text||'')+'</textarea></label>'+
+    '<label class="field"><span>اعرض رسائل تاريخ محدد (اختياري)</span>'+input('date',state?.date||'','date')+'</label>'+
+    '<div class="sync-actions"><button class="button primary" type="submit">'+icon('download')+'مزامنة</button>'+
+    btn('لصق من الحافظة','paste-sms')+btn('مسح','clear-sms','','text-button small')+'</div></form>';
+  let preview='';
+  if(result) {
+    const filterNote=state.date?' بعد تصفية تاريخ '+state.date:'';
+    const summary='<p class="sync-summary">'+h('تم قراءة '+result.matchedTotal+' رسالة بنكية'+filterNote+'.'+(items.length?' الظاهر '+items.length+' حركة.':''))+'</p>';
+    if(!items.length) {
+      preview=summary+(result.matchedTotal
+        ? empty('لا توجد رسائل في التاريخ المحدد','غيّر التاريخ أو امسحه لعرض كل الرسائل.')
+        : empty('لم أجد رسائل بنكية في النص ده','تأكد إن النص رسالة من البنك بنفس صيغة الرسائل اللي بتوصلك.'));
+    } else {
+      const rows=items.map(item=>{
+        const blocked=item.duplicate;
+        const card=data.cards.find(c=>c.id===item.cardId);
+        const amount=item.amountMinor!==null?money(item.amountMinor,item.currency):h(item.amountText+' '+item.currency);
+        const meta=[item.time,card?card.name+' •••• '+card.last4:'',item.channel].filter(Boolean).join(' · ');
+        const dupLabel=item.duplicate==='repeated'?'مكررة في النص':item.duplicate==='imported'?'مسجلة بالفعل من رسالة سابقة':'موجودة في سجل الحركات';
+        return '<div class="sms-row'+(blocked?' is-dup':'')+'"><input type="checkbox" name="item" value="'+item.index+'" id="sms-'+item.index+'"'+(blocked?' disabled':' checked')+'>'+
+          '<label class="sms-body" for="sms-'+item.index+'"><strong><span>'+h(item.merchant||'حركة من رسالة البنك')+'</span>'+tag(TYPES[item.kind]||'حركة')+'<span class="sms-amount">'+amount+'</span></strong>'+
+          '<small>'+h([item.date,meta].filter(Boolean).join(' · '))+'</small>'+
+          (blocked?'<small>'+tag(dupLabel,'dim')+'</small>':
+            !card?'<small class="sms-warn">'+h('رقم •••• '+item.last4+' مش مسجّل على أي بطاقة. اختار البطاقة الصح:')+'</small>'+
+              select('card-'+item.index,[['','اختر البطاقة'],...data.cards.map(c=>[c.id,c.name+' •••• '+c.last4])],'')+
+              (item.amountMinor===null?'<small class="sms-warn">'+h('المبلغ بيتحسب بعملة البطاقة اللي هتختارها.')+'</small>':''):'')+
+          '<small>'+h(item.raw.length>160?item.raw.slice(0,160)+'…':item.raw)+'</small></label></div>';
+      }).join('');
+      preview=summary+'<form id="sync-import-form"><div class="sms-list">'+rows+'</div>'+
+        '<div class="sync-submit"><button class="button primary" type="submit">'+icon('check')+'إضافة الحركات المحددة</button>'+
+        '<small class="muted">'+h('الحركات المضافة بتدخل سجل الحركات وتتزامن مع Google زي أي حركة بتضيفها بنفسك.')+'</small></div></form>';
+    }
+  }
+  const ignoredPanel=ignored.length?panel('نصوص لم أتعرف عليها','دي مش متطابقة مع صيغة رسائل البنك الأهلي فهتتجاهل.',
+    '<ul class="sms-ignored">'+ignored.map(x=>'<li><strong>'+h(x.reason)+'</strong>'+h(x.raw)+'</li>').join('')+'</ul>'):'';
+  return page('مزامنة الرسائل','حوّل رسائل البنك الأهلي إلى حركات جاهزة في حسابك.',actions(link('عرض سجل الحركات','go','transactions')))+intro+
+    panel('رسائل البنك','رصيد بيقرأ الرسائل من النص اللي بتلصقه أو بتشاركه، مش من صندوق الرسائل مباشرة.',form+preview)+ignoredPanel;
+}
 function settings(data,cloud) {
   return page('الإعدادات','سجّل بحساب Google نفسه على كل جهاز لتظهر بياناتك وتحديثاتك تلقائيًا.')+
     panel('مزامنة البيانات عبر Google',cloud?.message||'البيانات محفوظة على هذا المتصفح فقط.',
@@ -323,7 +367,7 @@ function settings(data,cloud) {
       '<button type="button" title="تعديل" aria-label="'+h('تعديل '+c)+'" data-action="category" data-id="'+h(c)+'">'+icon('edit')+'</button></span>').join('')+'</div>',add('تصنيف جديد','category'));
 }
 
-export function view(name,data,metrics,filters,scope,recentCard,spendingMonth,cloud) {
+export function view(name,data,metrics,filters,scope,recentCard,spendingMonth,cloud,sync) {
   switch(name) {
     case 'dashboard':return dashboard(data,metrics,scope,spendingMonth);
     case 'cards':return cards(data,metrics);
@@ -334,6 +378,7 @@ export function view(name,data,metrics,filters,scope,recentCard,spendingMonth,cl
     case 'forecast':return forecast(data,metrics);
     case 'alerts':return alerts(data,metrics);
     case 'reminders':return reminders(data);
+    case 'sync':return smsSync(data,sync);
     case 'settings':return settings(data,cloud);
     default:return '';
   }
