@@ -23,11 +23,20 @@ await unlockGate();
 await reloadData();
 let metrics=[], scope, recentCard, spendingMonth, submit, onToast, task, formRevision, formEvents;
 let filters={transactions:{},payments:{}};
-let syncState={text:'',date:'',result:null,report:null};
+let syncState={text:'',date:'',result:null,report:null,messages:null};
+let syncAuto=false;
 const smsBridge=()=>typeof window!=='undefined'&&window.RaseedSms?window.RaseedSms:null;
 function parseSmsDraft() {
   syncState.report=null;
-  syncState.result=parseBankMessages(syncState.text,{cards:data.cards,existing:data.transactions,today:today(),dateFilter:syncState.date});
+  syncState.result=parseBankMessages(syncState.text,{cards:data.cards,existing:data.transactions,today:today(),dateFilter:syncState.date,messages:syncState.messages});
+}
+function stampParts(ms) {
+  const d=new Date(Number(ms));
+  if(Number.isNaN(d.getTime())) return {date:'',time:''};
+  return {
+    date:[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),
+    time:[String(d.getHours()).padStart(2,'0'),String(d.getMinutes()).padStart(2,'0')].join(':')
+  };
 }
 function readPhoneSms(bridge) {
   const date=syncState.date;
@@ -48,18 +57,33 @@ function readPhoneSms(bridge) {
     return;
   }
   if(response.error) {flash('تعذّر قراءة الرسائل من الموبايل.');return;}
-  const messages=[...new Set((response.messages||[]).map(m=>String(m.body||'').trim()).filter(Boolean))];
+  const seen=new Set();
+  const messages=[];
+  for(const item of response.messages||[]) {
+    const body=String(item?.body||'').trim();
+    if(!body||seen.has(body)) continue;
+    seen.add(body);
+    messages.push({body,...stampParts(item.date)});
+  }
   if(!messages.length) {
     syncState.text='';
+    syncState.messages=null;
     syncState.result=null;
     syncState.report=null;
     render();
     flash(date?'مفيش رسائل بنك على الموبايل في التاريخ ده.':'مفيش رسائل بنك على الموبايل في آخر 30 يوم.');
     return;
   }
-  syncState.text=messages.join('\n');
+  syncState.messages=messages;
+  syncState.text=messages.map(m=>m.body).join('\n');
   parseSmsDraft();
   render();
+}
+function autoSyncSms() {
+  const bridge=smsBridge();
+  if(!bridge||syncState.result||syncAuto) return;
+  syncAuto=true;
+  readPhoneSms(bridge);
 }
 function takeSharedText() {
   if(!location.search) return;
@@ -68,7 +92,7 @@ function takeSharedText() {
   try {history.replaceState(null,'',location.pathname+(text?'#sync':location.hash));}
   catch {if(text) location.hash='sync';}
   if(!text) return;
-  syncState={text,date:'',result:null,report:null};
+  syncState={text,date:'',result:null,report:null,messages:null};
   try {parseSmsDraft();} catch {syncState.result=null;}
 }
 function balanceReport(result) {
@@ -111,7 +135,7 @@ function importSms(form) {
       merchant:isPayment?(item.channel||'رسالة البنك'):item.merchant,method:isPayment?(item.channel||'رسالة البنك'):'',
       paymentKind:isPayment?'partial':'',status:'posted',category:'',
       ...(isPayment?{paymentMonth:item.date.slice(0,7)}:{}),
-      notes:[label,item.time?'الساعة '+item.time:'',item.raw].filter(Boolean).join(' · ').slice(0,700),due:'',smsKey:item.key};
+      notes:[label,item.time?'الساعة '+item.time:'',item.dateNote?(item.dateNote==='sms'?'التاريخ من وقت وصول الرسالة':'التاريخ من تاريخ اليوم (مفيش تاريخ واضح في الرسالة)'):'',item.raw].filter(Boolean).join(' · ').slice(0,700),due:'',smsKey:item.key};
     existingKeys.add(item.key);
     records.push(record);
   }
@@ -121,7 +145,7 @@ function importSms(form) {
     .then(()=>{
       const report=balanceReport(result);
       const problems=report.gaps.length+report.checks.filter(c=>!c.ok).length;
-      syncState={text:'',date:'',result:null,report};
+      syncState={text:'',date:'',result:null,report,messages:null};
       if(problems) {
         render();
         flash('تمت إضافة '+records.length+' حركة، لكن في فرق في مطابقة الرصيد المتاح — راجع التقرير.');
@@ -139,6 +163,7 @@ const navigate=page=>{
   if(pageName()===page) render();
   else location.hash=page;
   $('#sidebar').classList.remove('open');
+  if(page==='sync') autoSyncSms(); else syncAuto=false;
 };
 function flash(message,control) {
   clearTimeout(task);
@@ -495,7 +520,7 @@ const handlers={
     parseSmsDraft();
     navigate('sync');
   },
-  'clear-sms':()=>{syncState={text:'',date:'',result:null,report:null};navigate('sync');},
+  'clear-sms':()=>{syncState={text:'',date:'',result:null,report:null,messages:null};syncAuto=true;navigate('sync');},
   spending:card=>{filters.transactions={card,spending:'on'};navigate('transactions');},
   go:navigate,scope:key=>{scope=key;navigate('dashboard');},
   toast:()=>onToast?.(),close:()=>dialog.close(),

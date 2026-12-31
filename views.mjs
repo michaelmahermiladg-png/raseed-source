@@ -315,7 +315,7 @@ function smsSync(data,state) {
   const gaps=result?.gaps||[];
   const native=typeof window!=='undefined'&&!!window.RaseedSms;
   const intro=native
-    ? '<div class="notice">'+h('رصيد شغال تطبيق على الموبايل: اضغط «مزامنة» وهو هيقرأ رسائل البنك الأهلي من صندوق رسائل الموبايل لوحده. اختار تاريخ لو عايز رسائل يوم معين، أو سيبه فاضي لآخر 30 يوم. المزامنة بتسجّل خصومات وسداد بطاقات '+SYNC_LAST4.join(' و ')+' بس، وبتطابق «المتاح» مع رصيدك.')+'</div>'
+    ? '<div class="notice">'+h('رصيد شغال تطبيق على الموبايل: بيقرا رسائل البنك الأهلي من صندوق الرسائل لوحده أول ما تفتح الصفحة، واضغط «مزامنة» لو عايز يعيد القراءة. اختار تاريخ لو عايز رسائل يوم معين، أو سيبه فاضي لآخر 30 يوم. المزامنة بتسجّل خصومات وسداد بطاقات '+SYNC_LAST4.join(' و ')+' بس، وبتطابق «المتاح» مع رصيدك.')+'</div>'
     : '<div class="notice">'+h('الصق رسائل البنك الأهلي اللي بتوصلك على الموبايل، أو شارك الرسالة من تطبيق الرسائل واختار «رصيد». المزامنة بتسجّل خصومات وسداد بطاقات '+SYNC_LAST4.join(' و ')+' بس؛ أي رسالة تانية (تسجيل دخول، تحويلات، بطاقات تانية) مش هتتسجل. كل رسالة بتتحوّل لحركة بنفس تفاصيل الحركة اللي بتسجّلها بنفسك، وبنطابق «المتاح» في آخر الرسائل مع رصيدك.')+'</div>';
   const form=native
     ? '<form class="sync-form native" id="sync-form">'+
@@ -335,7 +335,8 @@ function smsSync(data,state) {
   if(result) {
     const filterNote=state.date?' بعد تصفية تاريخ '+state.date:'';
     const sourceNote=native?' من صندوق رسائل الموبايل':'';
-    const summary='<p class="sync-summary">'+h('تم قراءة '+result.matchedTotal+' رسالة بنكية'+sourceNote+filterNote+'.'+(items.length?' الظاهر '+items.length+' حركة.':''))+'</p>';
+    const scanned=result.scanned||result.matchedTotal||0;
+    const summary='<p class="sync-summary">'+h('قرأت '+scanned+' رسالة'+sourceNote+filterNote+' — حركات جاهزة '+items.length+'، ومستبعد '+ignored.length+'.')+'</p>';
     if(!items.length) {
       preview=summary+gapNotice+(result.matchedTotal
         ? empty('لا توجد رسائل في التاريخ المحدد','غيّر التاريخ أو امسحه لعرض كل الرسائل.')
@@ -350,6 +351,7 @@ function smsSync(data,state) {
         return '<div class="sms-row'+(blocked?' is-dup':'')+'"><input type="checkbox" name="item" value="'+item.index+'" id="sms-'+item.index+'"'+(blocked?' disabled':' checked')+'>'+
           '<label class="sms-body" for="sms-'+item.index+'"><strong><span>'+h(describeSms(item))+'</span>'+tag(TYPES[item.kind]||'حركة')+'<span class="sms-amount">'+amount+'</span></strong>'+
           '<small>'+h([item.date,meta].filter(Boolean).join(' · '))+'</small>'+
+          (item.dateNote?'<small class="sms-warn">'+h(item.dateNote==='sms'?'التاريخ والوقت مأخوذين من وقت وصول الرسالة — عدّلهم لو مختلفين.':'مفيش تاريخ واضح في الرسالة — استخدمت تاريخ اليوم، عدّله لو لازم.')+'</small>':'')+
           (blocked?'<small>'+tag(dupLabel,'dim')+'</small>':
             !card?'<small class="sms-warn">'+h('رقم •••• '+item.last4+' مش مسجّل على أي بطاقة عندك. اختار البطاقة الصح:')+'</small>'+
               select('card-'+item.index,[['','اختر البطاقة'],...data.cards.map(c=>[c.id,c.name+' •••• '+c.last4])],'')+
