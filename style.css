@@ -102,3 +102,4 @@ html[data-unlocked] .lock-screen{display:none!important}
 .sms-report-row.bad{border-color:var(--warn)}
 .sms-report-row strong{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
 .sms-report-row small{color:var(--muted);font-size:12px;line-height:1.6}
+.sync-form.native{grid-template-columns:minmax(0,260px)}

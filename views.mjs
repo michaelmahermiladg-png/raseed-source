@@ -313,12 +313,20 @@ function smsSync(data,state) {
   const items=result?.items||[];
   const ignored=result?.ignored||[];
   const gaps=result?.gaps||[];
-  const intro='<div class="notice">'+h('الصق رسائل البنك الأهلي اللي بتوصلك على الموبايل، أو شارك الرسالة من تطبيق الرسائل واختار «رصيد». المزامنة بتسجّل خصومات وسداد بطاقات '+SYNC_LAST4.join(' و ')+' بس؛ أي رسالة تانية (تسجيل دخول، تحويلات، بطاقات تانية) مش هتتسجل. كل رسالة بتتحوّل لحركة بنفس تفاصيل الحركة اللي بتسجّلها بنفسك، وبنطابق «المتاح» في آخر الرسائل مع رصيدك.')+'</div>';
-  const form='<form class="sync-form" id="sync-form">'+
-    '<label class="field wide"><span>رسائل البنك</span><textarea name="messages" dir="auto" placeholder="تم خصم 627.45 جم من بطاقة الائتمان رقم 9061 ..." required>'+h(state?.text||'')+'</textarea></label>'+
-    '<label class="field"><span>اعرض رسائل تاريخ محدد (اختياري)</span>'+input('date',state?.date||'','date')+'</label>'+
-    '<div class="sync-actions"><button class="button primary" type="submit">'+icon('download')+'مزامنة</button>'+
-    btn('لصق من الحافظة','paste-sms')+btn('مسح','clear-sms','','text-button small')+'</div></form>';
+  const native=typeof window!=='undefined'&&!!window.RaseedSms;
+  const intro=native
+    ? '<div class="notice">'+h('رصيد شغال تطبيق على الموبايل: اضغط «مزامنة» وهو هيقرأ رسائل البنك الأهلي من صندوق رسائل الموبايل لوحده. اختار تاريخ لو عايز رسائل يوم معين، أو سيبه فاضي لآخر 30 يوم. المزامنة بتسجّل خصومات وسداد بطاقات '+SYNC_LAST4.join(' و ')+' بس، وبتطابق «المتاح» مع رصيدك.')+'</div>'
+    : '<div class="notice">'+h('الصق رسائل البنك الأهلي اللي بتوصلك على الموبايل، أو شارك الرسالة من تطبيق الرسائل واختار «رصيد». المزامنة بتسجّل خصومات وسداد بطاقات '+SYNC_LAST4.join(' و ')+' بس؛ أي رسالة تانية (تسجيل دخول، تحويلات، بطاقات تانية) مش هتتسجل. كل رسالة بتتحوّل لحركة بنفس تفاصيل الحركة اللي بتسجّلها بنفسك، وبنطابق «المتاح» في آخر الرسائل مع رصيدك.')+'</div>';
+  const form=native
+    ? '<form class="sync-form native" id="sync-form">'+
+      '<label class="field"><span>تاريخ الرسائل (اختياري)</span>'+input('date',state?.date||'','date')+'</label>'+
+      '<div class="sync-actions"><button class="button primary" type="submit">'+icon('download')+'مزامنة من رسائل الموبايل</button>'+
+      btn('مسح','clear-sms','','text-button small')+'</div></form>'
+    : '<form class="sync-form" id="sync-form">'+
+      '<label class="field wide"><span>رسائل البنك</span><textarea name="messages" dir="auto" placeholder="تم خصم 627.45 جم من بطاقة الائتمان رقم 9061 ..." required>'+h(state?.text||'')+'</textarea></label>'+
+      '<label class="field"><span>اعرض رسائل تاريخ محدد (اختياري)</span>'+input('date',state?.date||'','date')+'</label>'+
+      '<div class="sync-actions"><button class="button primary" type="submit">'+icon('download')+'مزامنة</button>'+
+      btn('لصق من الحافظة','paste-sms')+btn('مسح','clear-sms','','text-button small')+'</div></form>';
   const gapNotice=gaps.length?'<div class="notice warn"><strong>'+h('تنبيه على حسبة «المتاح» في الرسائل:')+'</strong><ul class="sms-gap-list">'+
     gaps.map(g=>'<li>'+h('•••• '+g.last4+' · '+g.date+(g.time?' '+g.time:'')+': المتاح في الرسالة ')+money(g.actual,g.currency)+
       h('، لكن من الرسالة اللي قبلها ('+g.prevDate+(g.prevTime?' '+g.prevTime:'')+') المفروض ')+money(g.expected,g.currency)+
@@ -326,7 +334,8 @@ function smsSync(data,state) {
   let preview='';
   if(result) {
     const filterNote=state.date?' بعد تصفية تاريخ '+state.date:'';
-    const summary='<p class="sync-summary">'+h('تم قراءة '+result.matchedTotal+' رسالة بنكية'+filterNote+'.'+(items.length?' الظاهر '+items.length+' حركة.':''))+'</p>';
+    const sourceNote=native?' من صندوق رسائل الموبايل':'';
+    const summary='<p class="sync-summary">'+h('تم قراءة '+result.matchedTotal+' رسالة بنكية'+sourceNote+filterNote+'.'+(items.length?' الظاهر '+items.length+' حركة.':''))+'</p>';
     if(!items.length) {
       preview=summary+gapNotice+(result.matchedTotal
         ? empty('لا توجد رسائل في التاريخ المحدد','غيّر التاريخ أو امسحه لعرض كل الرسائل.')
@@ -377,7 +386,7 @@ function smsSync(data,state) {
       '<div class="sync-submit">'+link('عرض سجل الحركات','go','transactions')+'<small class="muted">'+h('الحركات اتسجلت زي ما اخترت؛ راجع الفرق لو ظهر.')+'</small></div>');
   }
   return page('مزامنة الرسائل','حوّل رسائل البنك الأهلي إلى حركات جاهزة في حسابك.',actions(link('عرض سجل الحركات','go','transactions')))+intro+
-    panel('رسائل البنك','رصيد بيقرأ الرسائل من النص اللي بتلصقه أو بتشاركه، مش من صندوق الرسائل مباشرة.',form+preview)+reportPanel+ignoredPanel;
+    panel('رسائل البنك',native?'رصيد بيقرأ رسائل البنك الأهلي من صندوق رسائل الموبايل نفسه لما تضغط «مزامنة».':'رصيد بيقرأ الرسائل من النص اللي بتلصقه أو بتشاركه، مش من صندوق الرسائل مباشرة.',form+preview)+reportPanel+ignoredPanel;
 }
 function settings(data,cloud) {
   return page('الإعدادات','سجّل بحساب Google نفسه على كل جهاز لتظهر بياناتك وتحديثاتك تلقائيًا.')+

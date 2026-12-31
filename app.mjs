@@ -24,9 +24,42 @@ await reloadData();
 let metrics=[], scope, recentCard, spendingMonth, submit, onToast, task, formRevision, formEvents;
 let filters={transactions:{},payments:{}};
 let syncState={text:'',date:'',result:null,report:null};
+const smsBridge=()=>typeof window!=='undefined'&&window.RaseedSms?window.RaseedSms:null;
 function parseSmsDraft() {
   syncState.report=null;
   syncState.result=parseBankMessages(syncState.text,{cards:data.cards,existing:data.transactions,today:today(),dateFilter:syncState.date});
+}
+function readPhoneSms(bridge) {
+  const date=syncState.date;
+  let from,to;
+  if(date) {
+    const [y,m,d]=date.split('-').map(Number);
+    from=new Date(y,m-1,d,0,0,0,0).getTime()-86400000;
+    to=new Date(y,m-1,d,23,59,59,999).getTime()+86400000;
+  } else {
+    to=Date.now()+60000;
+    from=to-31*86400000;
+  }
+  let response;
+  try {response=JSON.parse(bridge.readBankSms(from,to)||'{}');}
+  catch {response={error:'read'};}
+  if(response.error==='permission') {
+    flash('لازم تسمح لرصيد إنه يقرأ الرسائل: اضغط «سماح» وبعدها اضغط مزامنة تاني.');
+    return;
+  }
+  if(response.error) {flash('تعذّر قراءة الرسائل من الموبايل.');return;}
+  const messages=[...new Set((response.messages||[]).map(m=>String(m.body||'').trim()).filter(Boolean))];
+  if(!messages.length) {
+    syncState.text='';
+    syncState.result=null;
+    syncState.report=null;
+    render();
+    flash(date?'مفيش رسائل بنك على الموبايل في التاريخ ده.':'مفيش رسائل بنك على الموبايل في آخر 30 يوم.');
+    return;
+  }
+  syncState.text=messages.join('\n');
+  parseSmsDraft();
+  render();
 }
 function takeSharedText() {
   if(!location.search) return;
@@ -480,9 +513,11 @@ main.addEventListener('submit',async event=>{
   if(target.id==='sync-form') {
     event.preventDefault();
     const values=Object.fromEntries(new FormData(target));
-    syncState.text=(values.messages||'').trim();
     syncState.date=values.date||'';
     syncState.report=null;
+    const bridge=smsBridge();
+    if(bridge) {readPhoneSms(bridge);return;}
+    syncState.text=(values.messages||'').trim();
     if(!syncState.text) {syncState.result=null;render();return flash('الصق رسائل البنك أولًا.');}
     parseSmsDraft();
     render();
@@ -532,6 +567,7 @@ configureCloud({
 });
 document.querySelectorAll('[data-icon]').forEach(node=>{node.innerHTML=icon(node.dataset.icon);});
 setupInstall($('#install-app'));
+window.onRaseedSmsPermission=()=>{if(pageName()==='sync'&&smsBridge()) readPhoneSms(smsBridge());};
 takeSharedText();
 render();
 checkNotifications();
