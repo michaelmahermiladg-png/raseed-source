@@ -1,5 +1,7 @@
 import { minor } from './engine.mjs';
 
+export const SYNC_LAST4 = ['9061', '6091', '2018'];
+
 const pad = n => String(n).padStart(2, '0');
 const KIND_WORDS = {
   'خصم': 'purchase', 'شراء': 'purchase', 'سحب': 'cash',
@@ -8,7 +10,9 @@ const KIND_WORDS = {
 };
 const PALETTE = 'خصم|سحب|شراء|استرداد|رد|إضافة|اضافة|إضافه|اضافه|سداد|دفع';
 const START_RE = new RegExp('تمت?\\s+(?:' + PALETTE + ')\\s', 'g');
+const PAY_START_RE = /نشكركم\s+على\s+سداد/g;
 const HEAD_RE = new RegExp('^تمت?\\s+(' + PALETTE + ')\\s+(?:مبلغ\\s+|بمبلغ\\s+|قيمة\\s+)?([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(?:جم|جنيه|جنية|ج\\.م|EGP)?\\s*(?:من|على|في|إلى|لـ)?\\s*بطاقة(?:(?!تمت?\\s)[\\s\\S]){0,40}?رقم\\s+(\\d{4})');
+const PAY_RE = /^نشكركم\s+على\s+سداد\s+مبلغ\s+([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:جم|جنيه|جنية|ج\.م|EGP)?\s*(?:لـ|ل|على|علي)?\s*بطاقة\s*(?:رقم)?\s+(\d{4})/;
 const DATE_RE = /(?:يوم|بتاريخ)\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*(\d{2,4}))?/;
 const TIME_RE = /(?:الساعة|at)\s*(\d{1,2})\s*:\s*(\d{2})/;
 const MERCHANT_RE = /(?:عند|لدى|at)\s+([^\n]+?)\s+يوم\s/;
@@ -47,23 +51,45 @@ function resolveDate(dayText, monthText, yearText, today) {
   return value;
 }
 
+function ignoreReason(value) {
+  if (/تم\s+الدخول/.test(value)) return 'رسالة تسجيل دخول — مش حركة بطاقة';
+  if (/كود|رمز\s+التحقق|\bOTP\b/i.test(value) && !/بطاقة/.test(value)) return 'كود تحقق — مش حركة بطاقة';
+  if (/(?:تحويل|حوالة|إيداع|ايداع|لحساب)/.test(value) && !/بطاقة/.test(value)) return 'تحويل أو إيداع على الحساب — مش حركة بطاقة ائتمان';
+  if (/نشكركم/.test(value) && !/بطاقة/.test(value)) return 'رسالة بنكية عامة — مش حركة بطاقة';
+  if (!/بطاقة/.test(value)) return 'رسالة مش خاصة ببطاقة ائتمان';
+  return 'نص غير معروف';
+}
+
+export function describeSms(item) {
+  const currency = !item.currency || item.currency === 'EGP' ? 'جم' : item.currency;
+  if (item.kind === 'payment') {
+    return 'سداد بطاقة •••• ' + item.last4 + ' بمبلغ ' + item.amountText + ' ' + currency;
+  }
+  const verb = item.kind === 'refund' ? 'تم الاسترداد' : 'تم الخصم';
+  return verb + ' ' + item.amountText + ' ' + currency + (item.merchant ? ' عند ' + item.merchant : '');
+}
+
 function parseChunk(chunk, context) {
-  const head = HEAD_RE.exec(chunk);
-  if (!head) return { error: 'صيغة الرسالة غير مدعومة.' };
-  const kind = KIND_WORDS[head[1]] || 'purchase';
-  const amountText = head[2].replace(/,/g, '');
-  const last4 = head[3];
-  const tail = chunk.slice(head[0].length);
+  const pay = PAY_RE.exec(chunk);
+  const head = pay ? null : HEAD_RE.exec(chunk);
+  if (!pay && !head) return { error: ignoreReason(chunk) };
+  const kind = pay ? 'payment' : (KIND_WORDS[head[1]] || 'purchase');
+  const amountText = (pay ? pay[1] : head[2]).replace(/,/g, '');
+  const last4 = pay ? pay[2] : head[3];
+  if (!context.allowed.includes(last4)) {
+    return { error: 'بطاقة •••• ' + last4 + ' خارج بطاقات المزامنة (' + context.allowed.join('، ') + ')' };
+  }
+  const tail = chunk.slice((pay || head)[0].length);
   const dateMatch = DATE_RE.exec(tail);
   if (!dateMatch) return { error: 'لم أجد تاريخ العملية في الرسالة.' };
   const date = resolveDate(dateMatch[1], dateMatch[2], dateMatch[3], context.today);
   if (!date) return { error: 'تاريخ الرسالة غير صالح.' };
-  const timeMatch = TIME_RE.exec(tail);
+  const timeMatch = pay ? null : TIME_RE.exec(tail);
   const time = timeMatch && Number(timeMatch[1]) <= 23 && Number(timeMatch[2]) <= 59
     ? pad(Number(timeMatch[1])) + ':' + pad(Number(timeMatch[2])) : '';
-  const merchant = ((MERCHANT_RE.exec(tail) || [])[1] || '').trim().replace(/[\s.,;:،؛]+$/, '');
-  const channel = ((CHANNEL_RE.exec(tail) || [])[1] || '').trim();
-  const available = ((AVAILABLE_RE.exec(tail) || [])[1] || '').replace(/,/g, '');
+  const merchant = pay ? '' : ((MERCHANT_RE.exec(tail) || [])[1] || '').trim().replace(/[\s.,;:،؛]+$/, '');
+  const channel = pay ? '' : ((CHANNEL_RE.exec(tail) || [])[1] || '').trim();
+  const available = pay ? '' : ((AVAILABLE_RE.exec(tail) || [])[1] || '').replace(/,/g, '');
   const card = context.cards.find(c => c.last4 && c.last4 === last4) || null;
   let amountMinor = null;
   if (card) {
@@ -72,21 +98,54 @@ function parseChunk(chunk, context) {
   } else if (!/^[0-9]+(?:\.[0-9]+)?$/.test(amountText)) {
     return { error: 'مبلغ غير صالح في الرسالة.' };
   }
+  let availableMinor = null;
+  if (available && card && /^[0-9]+(?:\.[0-9]+)?$/.test(available)) {
+    try { availableMinor = minor(available, card.currency); } catch { availableMinor = null; }
+  }
   const raw = chunk.trim().replace(/\s+/g, ' ');
   const key = [kind, last4, date, time || '00:00', Number(amountText), merchant.toLowerCase()].join('|');
   return {
     kind, amountText, amountMinor, last4, cardId: card?.id || '', currency: card?.currency || 'EGP',
-    date, time, merchant, channel, available, raw, key, duplicate: ''
+    date, time, merchant, channel, available, availableMinor, raw, key, duplicate: ''
   };
 }
 
-export function parseBankMessages(input, { cards = [], existing = [], today, dateFilter = '' } = {}) {
+function balanceGaps(items) {
+  const groups = new Map();
+  for (const item of items) {
+    if (!item.cardId || item.availableMinor == null || item.amountMinor == null || item.duplicate === 'repeated') continue;
+    if (!groups.has(item.cardId)) groups.set(item.cardId, []);
+    groups.get(item.cardId).push(item);
+  }
+  const gaps = [];
+  for (const list of groups.values()) {
+    list.sort((a, b) => (a.date + ' ' + (a.time || '99:99')).localeCompare(b.date + ' ' + (b.time || '99:99')));
+    for (let i = 1; i < list.length; i++) {
+      const prev = list[i - 1], item = list[i];
+      const direction = item.kind === 'payment' || item.kind === 'refund' ? 1 : -1;
+      const expected = prev.availableMinor + direction * item.amountMinor;
+      if (expected === item.availableMinor) continue;
+      gaps.push({
+        cardId: item.cardId, last4: item.last4, currency: item.currency,
+        date: item.date, time: item.time, prevDate: prev.date, prevTime: prev.time,
+        actual: item.availableMinor, expected, diff: item.availableMinor - expected,
+        kind: item.kind, label: describeSms(item)
+      });
+    }
+  }
+  return gaps;
+}
+
+export function parseBankMessages(input, { cards = [], existing = [], today, dateFilter = '', allowedLast4 = SYNC_LAST4 } = {}) {
   if (!today) throw new Error('تاريخ اليوم مطلوب لتحليل الرسائل.');
   const text = normalize(input);
-  const starts = [];
-  START_RE.lastIndex = 0;
-  let found;
-  while ((found = START_RE.exec(text))) starts.push(found.index);
+  const positions = [];
+  for (const re of [START_RE, PAY_START_RE]) {
+    re.lastIndex = 0;
+    let found;
+    while ((found = re.exec(text))) positions.push(found.index);
+  }
+  const starts = [...new Set(positions)].sort((a, b) => a - b);
   const chunks = [];
   if (!starts.length) {
     if (text.trim()) chunks.push({ text: text.trim(), leading: true });
@@ -97,7 +156,7 @@ export function parseBankMessages(input, { cards = [], existing = [], today, dat
       chunks.push({ text: text.slice(starts[i], starts[i + 1] ?? text.length), leading: false });
     }
   }
-  const context = { cards, today };
+  const context = { cards, today, allowed: allowedLast4 };
   const items = [];
   const ignored = [];
   const seen = new Set();
@@ -105,7 +164,7 @@ export function parseBankMessages(input, { cards = [], existing = [], today, dat
     const raw = chunk.text.trim();
     if (!raw) continue;
     if (chunk.leading) {
-      if (raw.length >= 4) ignored.push({ raw: raw.slice(0, 300), reason: 'نص غير معروف' });
+      if (raw.length >= 4) ignored.push({ raw: raw.slice(0, 300), reason: ignoreReason(raw) });
       continue;
     }
     const [first, ...rest] = raw.split('\n');
@@ -124,10 +183,12 @@ export function parseBankMessages(input, { cards = [], existing = [], today, dat
       seen.add(parsed.key);
       items.push(parsed);
     }
-    for (const value of extras) if (value.length >= 4) ignored.push({ raw: value.slice(0, 300), reason: 'نص غير معروف' });
+    for (const value of extras) if (value.length >= 4) ignored.push({ raw: value.slice(0, 300), reason: ignoreReason(value) });
   }
   const matchedTotal = items.length;
+  const allGaps = balanceGaps(items);
   const list = dateFilter ? items.filter(item => item.date === dateFilter) : items;
+  const gaps = dateFilter ? allGaps.filter(gap => gap.date === dateFilter) : allGaps;
   const live = existing.filter(record => !record.deleted);
   const imported = new Map();
   for (const record of live) if (record.smsKey) imported.set(record.smsKey, record);
@@ -140,5 +201,5 @@ export function parseBankMessages(input, { cards = [], existing = [], today, dat
     }
     return { ...item, index };
   });
-  return { items: result, ignored, matchedTotal };
+  return { items: result, ignored, matchedTotal, gaps };
 }

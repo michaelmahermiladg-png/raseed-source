@@ -1,6 +1,6 @@
 import { evaluate, today, distance, nextDay, formatMoney, major, minor, transactionState, holdsCredit } from './engine.mjs';
 import { loadData, save, id as newId, demo, storageKey, defaults, storageAccessDenied } from './store.mjs';
-import { parseBankMessages } from './sms.mjs';
+import { parseBankMessages, describeSms } from './sms.mjs';
 import { createForms } from './forms.mjs';
 import { view, pages, alertList } from './views.mjs';
 import { h, icon, btn, money, dateText, longDate, table, empty, input, field, creditChange } from './ui.mjs';
@@ -23,8 +23,9 @@ await unlockGate();
 await reloadData();
 let metrics=[], scope, recentCard, spendingMonth, submit, onToast, task, formRevision, formEvents;
 let filters={transactions:{},payments:{}};
-let syncState={text:'',date:'',result:null};
+let syncState={text:'',date:'',result:null,report:null};
 function parseSmsDraft() {
+  syncState.report=null;
   syncState.result=parseBankMessages(syncState.text,{cards:data.cards,existing:data.transactions,today:today(),dateFilter:syncState.date});
 }
 function takeSharedText() {
@@ -34,8 +35,26 @@ function takeSharedText() {
   try {history.replaceState(null,'',location.pathname+(text?'#sync':location.hash));}
   catch {if(text) location.hash='sync';}
   if(!text) return;
-  syncState={text,date:'',result:null};
+  syncState={text,date:'',result:null,report:null};
   try {parseSmsDraft();} catch {syncState.result=null;}
+}
+function balanceReport(result) {
+  const latest=new Map();
+  for(const item of result.items) {
+    if(!item.cardId||item.availableMinor==null||item.duplicate==='repeated') continue;
+    const key=item.date+' '+(item.time||'99:99');
+    const prior=latest.get(item.cardId);
+    if(!prior||key>prior.key) latest.set(item.cardId,{key,item});
+  }
+  const checks=[];
+  for(const {item} of latest.values()) {
+    const card=data.cards.find(c=>c.id===item.cardId);
+    const m=metrics.find(x=>x.card.id===item.cardId);
+    if(!card||!m) continue;
+    checks.push({cardId:item.cardId,cardName:card.name,last4:card.last4||item.last4,currency:card.currency,
+      date:item.date,time:item.time,bank:item.availableMinor,app:m.available,diff:m.available-item.availableMinor,ok:m.available===item.availableMinor});
+  }
+  return {checks,gaps:result.gaps||[]};
 }
 function importSms(form) {
   const result=syncState.result;
@@ -54,18 +73,30 @@ function importSms(form) {
     try {amount=minor(item.amountText,card.currency);}
     catch {throw new Error('مبلغ الرسالة ('+item.amountText+') مش مناسب لعملة بطاقة '+card.name+'.');}
     const isPayment=item.kind==='payment';
+    const label=describeSms(item);
     const record={id:newId(),card:card.id,date:item.date,posting:item.date,amount,type:item.kind,
       merchant:isPayment?(item.channel||'رسالة البنك'):item.merchant,method:isPayment?(item.channel||'رسالة البنك'):'',
       paymentKind:isPayment?'partial':'',status:'posted',category:'',
       ...(isPayment?{paymentMonth:item.date.slice(0,7)}:{}),
-      notes:[item.time?'الساعة '+item.time:'',item.raw].filter(Boolean).join(' · ').slice(0,700),due:'',smsKey:item.key};
+      notes:[label,item.time?'الساعة '+item.time:'',item.raw].filter(Boolean).join(' · ').slice(0,700),due:'',smsKey:item.key};
     existingKeys.add(item.key);
     records.push(record);
   }
   if(!records.length) throw new Error('الحركات المختارة مسجّلة بالفعل.');
   const detail=records.map(r=>r.merchant||'حركة').join('، ').slice(0,300);
   return commit(d=>{d.transactions.push(...records);},'مزامنة رسائل البنك',detail)
-    .then(()=>{syncState={text:'',date:'',result:null};navigate('transactions');flash('تمت إضافة '+records.length+' حركة من رسائل البنك.');});
+    .then(()=>{
+      const report=balanceReport(result);
+      const problems=report.gaps.length+report.checks.filter(c=>!c.ok).length;
+      syncState={text:'',date:'',result:null,report};
+      if(problems) {
+        render();
+        flash('تمت إضافة '+records.length+' حركة، لكن في فرق في مطابقة الرصيد المتاح — راجع التقرير.');
+      } else {
+        navigate('transactions');
+        flash('تمت إضافة '+records.length+' حركة من رسائل البنك، والرصيد المتاح مطابق لآخر رسالة.');
+      }
+    });
 }
 const dialog=$('#dialog');
 const form=$('#form').cloneNode(true);
@@ -431,7 +462,7 @@ const handlers={
     parseSmsDraft();
     navigate('sync');
   },
-  'clear-sms':()=>{syncState={text:'',date:'',result:null};navigate('sync');},
+  'clear-sms':()=>{syncState={text:'',date:'',result:null,report:null};navigate('sync');},
   spending:card=>{filters.transactions={card,spending:'on'};navigate('transactions');},
   go:navigate,scope:key=>{scope=key;navigate('dashboard');},
   toast:()=>onToast?.(),close:()=>dialog.close(),
@@ -451,6 +482,7 @@ main.addEventListener('submit',async event=>{
     const values=Object.fromEntries(new FormData(target));
     syncState.text=(values.messages||'').trim();
     syncState.date=values.date||'';
+    syncState.report=null;
     if(!syncState.text) {syncState.result=null;render();return flash('الصق رسائل البنك أولًا.');}
     parseSmsDraft();
     render();

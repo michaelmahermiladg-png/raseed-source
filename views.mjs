@@ -1,5 +1,6 @@
 import { cycle, effective, TYPES, signedAmount, dayInMonth, distance, today, getPlan, transactionState, holdsCredit, isSpending, nextObligation } from './engine.mjs';
 import { h, icon, btn, actions, money, dateText, monthText, tag, empty, table, page, panel, select, input, states, modes, paymentKinds, sum } from './ui.mjs';
+import { SYNC_LAST4, describeSms } from './sms.mjs';
 
 export const pages = {
   dashboard:['نظرة عامة','dashboard'],cards:['البطاقات','card'], transactions:['الحركات','arrows'],
@@ -311,18 +312,23 @@ function smsSync(data,state) {
   const result=state?.result;
   const items=result?.items||[];
   const ignored=result?.ignored||[];
-  const intro='<div class="notice">'+h('الصق رسائل البنك الأهلي اللي بتوصلك على الموبايل، أو شارك الرسالة من تطبيق الرسائل واختار «رصيد». كل رسالة بتتحوّل لحركة بنفس تفاصيل الحركة اللي بتسجّلها بنفسك، وبتتربط بالبطاقة عن طريق آخر 4 أرقام.')+'</div>';
+  const gaps=result?.gaps||[];
+  const intro='<div class="notice">'+h('الصق رسائل البنك الأهلي اللي بتوصلك على الموبايل، أو شارك الرسالة من تطبيق الرسائل واختار «رصيد». المزامنة بتسجّل خصومات وسداد بطاقات '+SYNC_LAST4.join(' و ')+' بس؛ أي رسالة تانية (تسجيل دخول، تحويلات، بطاقات تانية) مش هتتسجل. كل رسالة بتتحوّل لحركة بنفس تفاصيل الحركة اللي بتسجّلها بنفسك، وبنطابق «المتاح» في آخر الرسائل مع رصيدك.')+'</div>';
   const form='<form class="sync-form" id="sync-form">'+
     '<label class="field wide"><span>رسائل البنك</span><textarea name="messages" dir="auto" placeholder="تم خصم 627.45 جم من بطاقة الائتمان رقم 9061 ..." required>'+h(state?.text||'')+'</textarea></label>'+
     '<label class="field"><span>اعرض رسائل تاريخ محدد (اختياري)</span>'+input('date',state?.date||'','date')+'</label>'+
     '<div class="sync-actions"><button class="button primary" type="submit">'+icon('download')+'مزامنة</button>'+
     btn('لصق من الحافظة','paste-sms')+btn('مسح','clear-sms','','text-button small')+'</div></form>';
+  const gapNotice=gaps.length?'<div class="notice warn"><strong>'+h('تنبيه على حسبة «المتاح» في الرسائل:')+'</strong><ul class="sms-gap-list">'+
+    gaps.map(g=>'<li>'+h('•••• '+g.last4+' · '+g.date+(g.time?' '+g.time:'')+': المتاح في الرسالة ')+money(g.actual,g.currency)+
+      h('، لكن من الرسالة اللي قبلها ('+g.prevDate+(g.prevTime?' '+g.prevTime:'')+') المفروض ')+money(g.expected,g.currency)+
+      h(' (فرق ')+money(g.diff,g.currency)+h(') — ممكن يكون فيه عملية ناقصة بين الرسالتين.')+'</li>').join('')+'</ul></div>':'';
   let preview='';
   if(result) {
     const filterNote=state.date?' بعد تصفية تاريخ '+state.date:'';
     const summary='<p class="sync-summary">'+h('تم قراءة '+result.matchedTotal+' رسالة بنكية'+filterNote+'.'+(items.length?' الظاهر '+items.length+' حركة.':''))+'</p>';
     if(!items.length) {
-      preview=summary+(result.matchedTotal
+      preview=summary+gapNotice+(result.matchedTotal
         ? empty('لا توجد رسائل في التاريخ المحدد','غيّر التاريخ أو امسحه لعرض كل الرسائل.')
         : empty('لم أجد رسائل بنكية في النص ده','تأكد إن النص رسالة من البنك بنفس صيغة الرسائل اللي بتوصلك.'));
     } else {
@@ -333,23 +339,45 @@ function smsSync(data,state) {
         const meta=[item.time,card?card.name+' •••• '+card.last4:'',item.channel].filter(Boolean).join(' · ');
         const dupLabel=item.duplicate==='repeated'?'مكررة في النص':item.duplicate==='imported'?'مسجلة بالفعل من رسالة سابقة':'موجودة في سجل الحركات';
         return '<div class="sms-row'+(blocked?' is-dup':'')+'"><input type="checkbox" name="item" value="'+item.index+'" id="sms-'+item.index+'"'+(blocked?' disabled':' checked')+'>'+
-          '<label class="sms-body" for="sms-'+item.index+'"><strong><span>'+h(item.merchant||'حركة من رسالة البنك')+'</span>'+tag(TYPES[item.kind]||'حركة')+'<span class="sms-amount">'+amount+'</span></strong>'+
+          '<label class="sms-body" for="sms-'+item.index+'"><strong><span>'+h(describeSms(item))+'</span>'+tag(TYPES[item.kind]||'حركة')+'<span class="sms-amount">'+amount+'</span></strong>'+
           '<small>'+h([item.date,meta].filter(Boolean).join(' · '))+'</small>'+
           (blocked?'<small>'+tag(dupLabel,'dim')+'</small>':
-            !card?'<small class="sms-warn">'+h('رقم •••• '+item.last4+' مش مسجّل على أي بطاقة. اختار البطاقة الصح:')+'</small>'+
+            !card?'<small class="sms-warn">'+h('رقم •••• '+item.last4+' مش مسجّل على أي بطاقة عندك. اختار البطاقة الصح:')+'</small>'+
               select('card-'+item.index,[['','اختر البطاقة'],...data.cards.map(c=>[c.id,c.name+' •••• '+c.last4])],'')+
               (item.amountMinor===null?'<small class="sms-warn">'+h('المبلغ بيتحسب بعملة البطاقة اللي هتختارها.')+'</small>':''):'')+
           '<small>'+h(item.raw.length>160?item.raw.slice(0,160)+'…':item.raw)+'</small></label></div>';
       }).join('');
-      preview=summary+'<form id="sync-import-form"><div class="sms-list">'+rows+'</div>'+
+      preview=summary+gapNotice+'<form id="sync-import-form"><div class="sms-list">'+rows+'</div>'+
         '<div class="sync-submit"><button class="button primary" type="submit">'+icon('check')+'إضافة الحركات المحددة</button>'+
         '<small class="muted">'+h('الحركات المضافة بتدخل سجل الحركات وتتزامن مع Google زي أي حركة بتضيفها بنفسك.')+'</small></div></form>';
     }
   }
-  const ignoredPanel=ignored.length?panel('نصوص لم أتعرف عليها','دي مش متطابقة مع صيغة رسائل البنك الأهلي فهتتجاهل.',
+  const ignoredPanel=ignored.length?panel('نصوص مش هتتسجل','دي مش حركات بطاقات المزامنة أو مش من صيغ رسائل البنك الأهلي المعروفة، فهتتجاهل.',
     '<ul class="sms-ignored">'+ignored.map(x=>'<li><strong>'+h(x.reason)+'</strong>'+h(x.raw)+'</li>').join('')+'</ul>'):'';
+  const report=state?.report;
+  let reportPanel='';
+  if(report) {
+    const checks=report.checks||[];
+    const reportGaps=report.gaps||[];
+    const checkRows=checks.map(c=>{
+      const title=h(c.cardName+' •••• '+c.last4);
+      const meta='آخر رسالة '+c.date+(c.time?' '+c.time:'');
+      if(c.ok) return '<div class="sms-report-row"><strong>'+title+' '+tag('مطابق','good')+'</strong><small>'+h(meta+' · المتاح ')+money(c.bank,c.currency)+'</small></div>';
+      return '<div class="sms-report-row bad"><strong>'+title+' '+tag('فرق ','bad')+money(c.diff,c.currency)+'</strong>'+
+        '<small>'+h(meta+' · المتاح في رسالة البنك: ')+money(c.bank,c.currency)+'</small>'+
+        '<small>'+h('الرصيد المحسوب في رصيد: ')+money(c.app,c.currency)+'</small>'+
+        '<small>'+h('الفرق ممكن يكون من حركات قديمة مش مسجلة في رصيد أو حركة لسه ما نزلتش في رسالة. راجع سجل الحركات.')+'</small></div>';
+    }).join('');
+    const gapRows=reportGaps.map(g=>'<div class="sms-report-row bad"><strong>'+h('•••• '+g.last4+' · '+g.date+(g.time?' '+g.time:''))+' '+tag('فرق ','bad')+money(g.diff,g.currency)+'</strong>'+
+      '<small>'+h('المتاح في الرسالة: ')+money(g.actual,g.currency)+'</small>'+
+      '<small>'+h('المفروض من الرسالة اللي قبلها ('+g.prevDate+(g.prevTime?' '+g.prevTime:'')+'): ')+money(g.expected,g.currency)+'</small>'+
+      '<small>'+h('ممكن يكون فيه عملية ناقصة بين الرسالتين.')+'</small></div>').join('');
+    reportPanel=panel('مطابقة الرصيد المتاح','آخر «المتاح» في رسائل البنك مقابل الرصيد اللي رصيد حاسبه بعد إضافة الحركات.',
+      '<div class="sms-report">'+checkRows+gapRows+'</div>'+
+      '<div class="sync-submit">'+link('عرض سجل الحركات','go','transactions')+'<small class="muted">'+h('الحركات اتسجلت زي ما اخترت؛ راجع الفرق لو ظهر.')+'</small></div>');
+  }
   return page('مزامنة الرسائل','حوّل رسائل البنك الأهلي إلى حركات جاهزة في حسابك.',actions(link('عرض سجل الحركات','go','transactions')))+intro+
-    panel('رسائل البنك','رصيد بيقرأ الرسائل من النص اللي بتلصقه أو بتشاركه، مش من صندوق الرسائل مباشرة.',form+preview)+ignoredPanel;
+    panel('رسائل البنك','رصيد بيقرأ الرسائل من النص اللي بتلصقه أو بتشاركه، مش من صندوق الرسائل مباشرة.',form+preview)+reportPanel+ignoredPanel;
 }
 function settings(data,cloud) {
   return page('الإعدادات','سجّل بحساب Google نفسه على كل جهاز لتظهر بياناتك وتحديثاتك تلقائيًا.')+

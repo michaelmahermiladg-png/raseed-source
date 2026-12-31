@@ -95,3 +95,10 @@ html[data-unlocked] .lock-screen{display:none!important}
 .sms-ignored strong{display:block;color:var(--warn);margin-bottom:2px}
 .sync-submit{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:12px}
 @media(max-width:560px){.sync-form{grid-template-columns:1fr}.sms-body select{max-width:100%}}
+.sms-gap-list{margin:6px 0 0;padding-inline-start:18px;display:grid;gap:4px}
+.sms-gap-list li{line-height:1.7}
+.sms-report{display:grid;gap:8px}
+.sms-report-row{display:grid;gap:4px;padding:10px;border:1px solid var(--line);border-radius:11px}
+.sms-report-row.bad{border-color:var(--warn)}
+.sms-report-row strong{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.sms-report-row small{color:var(--muted);font-size:12px;line-height:1.6}
